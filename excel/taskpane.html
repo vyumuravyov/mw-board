@@ -5,7 +5,7 @@ try {if(localStorage.getItem("mwBoard.theme")==="midnight") document.documentEle
 </script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>MW Inbound Board | Holiday 4.2</title>
+<title>MW Inbound Board | Holiday 4.3</title>
 <script async id="officeRuntime" onload="this.dataset.state='loaded'" onerror="this.dataset.state='failed'" src="https://officeapis.public.onecdn.static.microsoft/1/office.js" type="text/javascript"></script>
 
 <style>#excelBoardPreview{margin-top:10px;border:1px solid #d8e1ef;border-radius:12px;background:#fff;overflow:hidden}
@@ -2432,23 +2432,85 @@ function decorate(){
  }
  draw(0)
 }
+// Reuse the snow canvas and existing animation clock.
+let tip=null,trail=[],serial=0;
+function clearTrail(){tip=null;trail.length=0}
+header.addEventListener('pointermove',e=>{
+ if(!enabled()||motion.matches||!visible||e.pointerType!=='mouse'||document.hidden)return;
+ if(e.target.closest('button')){tip=null;return}
+ const box=header.getBoundingClientRect(),x=e.clientX-box.left,y=e.clientY-box.top,t=performance.now()/1000;
+ const prev=tip&&t-tip.t<.18?tip:{x,y,t};
+ const dx=x-prev.x,dy=y-prev.y,dist=Math.hypot(dx,dy);
+ if(tip&&dist<2&&prev===tip)return;
+ tip={x,y,t};
+ const n=Math.min(16,Math.max(1,Math.ceil(dist/6)));
+ for(let i=1;i<=n;i++){
+   const k=i/n,angle=Math.random()*6.283,speed=12+Math.random()*42;
+   trail.push({x:prev.x+k*dx,y:prev.y+k*dy,t:t-(1-k)*(t-prev.t),
+    vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed-19,
+    life:.42+Math.random()*.38,id:++serial});
+ }
+ if(trail.length>88)trail.splice(0,trail.length-88);
+},{passive:true});
+for(const event of ['pointerleave','pointercancel'])header.addEventListener(event,()=>{tip=null});
+window.addEventListener('blur',clearTrail);
+function dust(t){
+ if(!tip&&!trail.length)return;
+ const dark=isNight(),gold=dark?'#ffe39d':'#f7b943',ice=dark?'#a9efff':'#488bca';
+ f.save();
+ if(tip){
+   const alpha=Math.max(0,Math.min(1,1-(t-tip.t-.07)/.38));
+   if(!alpha)tip=null;
+   else{
+     const {x,y}=tip,g=f.createRadialGradient(x,y,0,x,y,43);
+     g.addColorStop(0,dark?'#fff6bcaa':'#ffffffdf');g.addColorStop(.32,dark?'#a3eaff55':'#7dd5ff88');g.addColorStop(1,'#7accff00');
+     f.globalAlpha=alpha;dot(f,x,y,43,g);
+   }
+ }
+ for(let i=trail.length-1;i>=0;i--){
+   const q=trail[i],age=Math.max(0,t-q.t),u=age/q.life;
+   if(u>=1){trail.splice(i,1);continue}
+   const x=q.x+age*q.vx,y=q.y+age*(q.vy+48*age),col=q.id%3?ice:gold;
+   f.globalAlpha=(1-u)**1.4;
+   if(q.id%5===0){
+     const r=(4+2*Math.sin(u*11+q.id))*(1-u*.5);
+     f.save();f.translate(x,y);f.rotate(age*1.7);
+     f.shadowBlur=6;f.shadowColor=col;f.fillStyle=q.id%3?'white':gold;
+     f.strokeStyle=col;f.lineWidth=.6;
+     f.beginPath();f.moveTo(0,-r*1.4);
+     for(let j=0;j<4;j++){f.quadraticCurveTo(0,0,r,0);f.rotate(Math.PI/2)}
+     f.closePath();f.fill();f.stroke();f.restore()
+   }else{
+     dot(f,x,y,2.2-u,col);dot(f,x,y,1.35-u,'#fff')
+   }
+ }
+ f.restore()
+}
+
 function draw(t){
  f.clearRect(0,0,W,H);
  for(const [x,y,p,r] of lights){
   f.globalAlpha=.35+.32*Math.sin(t*1.8+p);glow(f,x,y,r*4.5,'#ffdf7e')
  }
  for(const [x,y,r,v,p,a] of points){
-   const yy=(y+v*t)%(H+8)-4,xx=(W+x+Math.sin(t*.8+p)*8+t*4) % W;
+   let yy=(y+v*t)%(H+8)-4,xx=(W+x+Math.sin(t*.8+p)*8+t*4) % W;
+   if(tip){
+     const dx=xx-tip.x,dy=yy-tip.y,d=Math.hypot(dx,dy);
+     if(d<85){
+       const push=36*(1-d/85)**2*Math.min(1,Math.max(0,1-(t-tip.t-.05)/.4))/(d+1);
+       xx+=(dx-.48*dy)*push;yy+=(dy+.48*dx)*push;
+     }
+   }
    f.globalAlpha=a*(yy>H-100&&xx<W*.6?.38:1);dot(f,xx,yy,r,'#fff');
  }
- f.globalAlpha=1;
+ f.globalAlpha=1;dust(t);
 }
 function loop(t){
  if(t-last>=33){draw(t/1000);last=t}
  frame=requestAnimationFrame(loop)
 }
 function sync(){
- cancelAnimationFrame(frame);
+ clearTrail();cancelAnimationFrame(frame);
  btn.setAttribute('aria-pressed',String(enabled()));
  btn.title=enabled()?'Turn off Holiday Edition':'Turn on Holiday Edition';
  if(!enabled()||!visible||document.hidden)return;
